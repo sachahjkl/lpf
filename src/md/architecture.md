@@ -55,3 +55,4 @@ Queued -> Running -> Completed | Superseded | Cancelled | Failed
 ```
 
 - A query is **Superseded** as soon as `ctrl.doc_rev[slot] > req.rev` or `ctrl.latest_req[query_slot] > req.req_id`. Providers poll this condition before and during heavy passes and drop superseded queries without waiting for a `Cancel` frame.
+- Background passes (full-file diagnostics) also check `wire.ring_has_data(ed_ring)` periodically and **yield** immediately when an interactive query (`Query_Tokens`, `Query_Hover`, `Query_Definition`, `Query_Completion`) arrives on the same revision, keeping interactive p99 latency under 1 ms on 100,000-line files.

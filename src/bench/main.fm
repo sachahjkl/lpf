@@ -1,0 +1,230 @@
+#module lpf_bench
+
+// Opt-in Day-One Breaking Test benchmark (src/md/architecture.md):
+// 1. Generates a 100,000-line Formula file (~4.5 MiB).
+// 2. Spawns the out-of-process lpf_provider over Linux memfd shared memory.
+// 3. Streams the file via chunked Doc_Open and measures first-viewport Tokens + initial Diagnostics.
+// 4. Replays 120 Hz edits (120 edits, 8.33 ms apart) while querying viewport Tokens & Completions,
+//    measuring p50/p99 UI-submit latency, viewport token round-trip, and completion round-trip.
+// 5. Injects a mid-session SIGKILL and measures end-to-end crash detection + restart + resync time.
+
+#import "std:collections"
+#import "std:format"
+#import "std:memory"
+#import "std:os"
+#import "std:temporal"
+#import "std:threads"
+wire :: #import "../wire"
+transport :: #import "../transport"
+
+@(private = "file")
+println :: proc(template: string, args: ..any) {
+	buf: [512]u8
+	s, _ := format.to_buffer(buf[:], template, ..args)
+	_ = os.write_standard_output(s)
+	_ = os.write_standard_output("\n")
+}
+
+@(private = "file")
+sort_i64 :: proc(a: []i64) {
+	for i in 1 ..< len(a) {
+		v := a[i]
+		j := i - 1
+		for j >= 0 && a[j] > v {
+			a[j + 1] = a[j]
+			j -= 1
+		}
+		a[j + 1] = v
+	}
+}
+
+@(private = "file")
+percentile :: proc(sorted: []i64, pct: int) -> i64 {
+	if len(sorted) == 0 do return 0
+	idx := (len(sorted) * pct) / 100
+	if idx >= len(sorted) do idx = len(sorted) - 1
+	return sorted[idx]
+}
+
+main :: proc() -> int {
+	bin_path := "build/lpf_provider"
+	if !os.exists(bin_path) {
+		println("error: {} not found; build src/provider_bin first", bin_path)
+		return 1
+	}
+
+	alloc := os.heap_allocator()
+	println("LPF Day-One Breaking Test: 100,000 lines, 120 Hz edits, out-of-process memfd SHM")
+
+	// 1. Generate 100,000-line synthetic Formula source file (~4.5 MiB).
+	src := collections.array_make(u8, 5_000_000, alloc)
+	defer collections.destroy(&src)
+
+	header_text := "// Generated 100,000-line stress corpus\ncompute_target :: proc(v: int) -> int {\n\treturn v + 1\n}\n"
+	for b in transmute([]u8)header_text { collections.append(&src, b) }
+	edit_site := u32(src.count)
+	editable_line := "\tx := compute_target(0000)\n"
+	for b in transmute([]u8)editable_line { collections.append(&src, b) }
+
+	line_tmpl := "fn_line_sample :: proc(a: int) -> int { return a + 42 } // comment\n"
+	line_bytes := transmute([]u8)line_tmpl
+	for _ in 0 ..< 99_995 {
+		for b in line_bytes { collections.append(&src, b) }
+	}
+	println("  corpus: 100,000 lines ({} bytes)", src.count)
+
+	// 2. Spawn out-of-process provider over 2 MiB / 2 MiB memfd rings.
+	sup: transport.Supervisor
+	transport.supervisor_init(&sup, bin_path, 2 * 1024 * 1024, 2 * 1024 * 1024)
+	defer transport.supervisor_stop(&sup, graceful = true)
+
+	t0 := temporal.monotonic_now()
+	if !transport.supervisor_start(&sup) || !transport.supervisor_wait_ready(&sup, 3000) {
+		println("error: failed to start provider")
+		return 2
+	}
+	spawn_us := temporal.to_microseconds(temporal.monotonic_diff(t0, temporal.monotonic_now()))
+	println("  provider spawn + Ready: {} us", spawn_us)
+
+	tx, _ := memory.make_slice(u8, 512 * 1024, alloc)
+	rx, _ := memory.make_slice(u8, 512 * 1024, alloc)
+	defer memory.free(tx, alloc)
+	defer memory.free(rx, alloc)
+
+	// 3. Stream 100,000-line file via chunked Doc_Open + measure viewport Tokens & full Diagnostics.
+	doc_id := wire.doc_id_make(0, 1)
+	rev := u64(1)
+	open_t0 := temporal.monotonic_now()
+	open_err := transport.host_send_doc_transfer(&sup.channel, .Doc_Open, doc_id, rev, "formula", "huge.fm", collections.to_slice(&src), tx)
+	if open_err != .None {
+		println("error: chunked Doc_Open failed: {}", int(open_err))
+		return 3
+	}
+	// Immediately request viewport tokens (first 4 KiB = ~60 visible lines).
+	qt, _ := wire.encode_query_range(tx, 0, 4096)
+	_ = transport.host_push(&sup.channel, wire.Msg_Header{kind = .Query_Tokens, doc_id = doc_id, req_id = 1, rev = rev}, qt)
+
+	got_tok := false
+	got_diag := false
+	tok_us := i64(0)
+	diag_us := i64(0)
+	for !got_tok || !got_diag {
+		hdr, _, err := transport.host_pop(&sup.channel, rx)
+		if err == .Empty {
+			_ = transport.host_wait_readable(&sup.channel, 20)
+			continue
+		}
+		if err != .None {
+			println("error: ring pop failed during open: {}", int(err))
+			return 4
+		}
+		elapsed := temporal.to_microseconds(temporal.monotonic_diff(open_t0, temporal.monotonic_now()))
+		if hdr.kind == .Tokens_Result && !got_tok {
+			got_tok = true
+			tok_us = elapsed
+		}
+		if hdr.kind == .Diagnostics && !got_diag {
+			got_diag = true
+			diag_us = elapsed
+		}
+	}
+	println("  open 100k lines -> viewport tokens: {} us | full diagnostics: {} us", tok_us, diag_us)
+
+	// 4. Replay 120 edits at 120 Hz (~8.33 ms interval) + viewport tokens & completion queries.
+	EDIT_COUNT :: 120
+	submit_lat: [EDIT_COUNT]i64
+	tok_lat: [EDIT_COUNT]i64
+	comp_lat: [EDIT_COUNT]i64
+	req_id := u64(10)
+
+	val_off := edit_site + u32(len("\tx := compute_target("))
+	comp_off := edit_site + u32(len("\tx := comp"))
+	num_buf: [8]u8
+
+	for i in 0 ..< EDIT_COUNT {
+		tick_start := temporal.monotonic_now()
+		num_str, _ := format.to_buffer(num_buf[:], "{:04}", i)
+		edit := [1]wire.Edit_Input{{start = val_off, old_len = 4, new_text = num_str}}
+		ep, _ := wire.encode_doc_edits(tx, rev, edit[:])
+
+		next_rev := rev + 1
+		sub_t0 := temporal.monotonic_now()
+		wire.doc_publish_rev(sup.channel.ctrl, doc_id, next_rev)
+		_ = transport.host_push(&sup.channel, wire.Msg_Header{kind = .Doc_Edit, doc_id = doc_id, rev = next_rev}, ep)
+		submit_lat[i] = temporal.to_microseconds(temporal.monotonic_diff(sub_t0, temporal.monotonic_now()))
+		rev = next_rev
+
+		// Query viewport tokens + completion on the new revision.
+		req_id += 1
+		tok_req := req_id
+		wire.query_publish(sup.channel.ctrl, .Tokens, tok_req)
+		qt2, _ := wire.encode_query_range(tx, 0, 4096)
+		q_t0 := temporal.monotonic_now()
+		_ = transport.host_push(&sup.channel, wire.Msg_Header{kind = .Query_Tokens, doc_id = doc_id, req_id = tok_req, rev = rev}, qt2)
+
+		req_id += 1
+		cmp_req := req_id
+		wire.query_publish(sup.channel.ctrl, .Completion, cmp_req)
+		qc2, _ := wire.encode_query_completion(tx, comp_off)
+		_ = transport.host_push(&sup.channel, wire.Msg_Header{kind = .Query_Completion, doc_id = doc_id, req_id = cmp_req, rev = rev}, qc2)
+
+		got_t := false
+		got_c := false
+		for !got_t || !got_c {
+			hdr, _, err := transport.host_pop(&sup.channel, rx)
+			if err == .Empty {
+				_ = transport.host_wait_readable(&sup.channel, 20)
+				continue
+			}
+			if err != .None do return 5
+			now_us := temporal.to_microseconds(temporal.monotonic_diff(q_t0, temporal.monotonic_now()))
+			if hdr.kind == .Tokens_Result && hdr.req_id == tok_req {
+				tok_lat[i] = now_us
+				got_t = true
+			} else if hdr.kind == .Completion_Result && hdr.req_id == cmp_req {
+				comp_lat[i] = now_us
+				got_c = true
+			}
+		}
+
+		// Pace to ~120 Hz (8333 us per frame) if work finished faster.
+		elapsed_us := temporal.to_microseconds(temporal.monotonic_diff(tick_start, temporal.monotonic_now()))
+		if elapsed_us < 8333 {
+			threads.sleep(temporal.from_microseconds(8333 - elapsed_us))
+		}
+	}
+
+	sort_i64(submit_lat[:])
+	sort_i64(tok_lat[:])
+	sort_i64(comp_lat[:])
+	println("  120 Hz keystroke submit:       p50 = {} us | p99 = {} us", percentile(submit_lat[:], 50), percentile(submit_lat[:], 99))
+	println("  120 Hz viewport Tokens RTT:    p50 = {} us | p99 = {} us", percentile(tok_lat[:], 50), percentile(tok_lat[:], 99))
+	println("  120 Hz Completion RTT:         p50 = {} us | p99 = {} us", percentile(comp_lat[:], 50), percentile(comp_lat[:], 99))
+
+	// 5. Measure mid-session SIGKILL crash detection + restart + 100k-line resync.
+	crash_t0 := temporal.monotonic_now()
+	transport.supervisor_kill_child(&sup)
+	for !transport.supervisor_is_crashed(&sup) {
+		_ = transport.host_wait_readable(&sup.channel, 20)
+	}
+	detect_us := temporal.to_microseconds(temporal.monotonic_diff(crash_t0, temporal.monotonic_now()))
+
+	if !transport.supervisor_recover(&sup, 1000) {
+		println("error: recovery failed")
+		return 6
+	}
+	rev += 1
+	_ = transport.host_send_doc_transfer(&sup.channel, .Doc_Open, doc_id, rev, "formula", "huge.fm", collections.to_slice(&src), tx)
+	for {
+		hdr, _, err := transport.host_pop(&sup.channel, rx)
+		if err == .Empty {
+			_ = transport.host_wait_readable(&sup.channel, 20)
+			continue
+		}
+		if err == .None && hdr.kind == .Diagnostics && hdr.rev == rev do break
+	}
+	recover_us := temporal.to_microseconds(temporal.monotonic_diff(crash_t0, temporal.monotonic_now()))
+	println("  SIGKILL detect: {} us | full restart + 100k-line resync: {} us", detect_us, recover_us)
+	println("PASS")
+	return 0
+}

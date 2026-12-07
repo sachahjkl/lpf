@@ -34,11 +34,59 @@
         trim-trailing-whitespace.enable = true;
       };
     };
+
+    providerPkg = pkgs.stdenvNoCC.mkDerivation {
+      pname = "lpf-provider";
+      version = "0.1.0";
+      src = pkgs.lib.cleanSource ./.;
+      nativeBuildInputs = [formulaPkg];
+      buildPhase = ''
+        runHook preBuild
+        mkdir -p build
+        formula --release build src/provider_bin -o build/lpf_provider
+        runHook postBuild
+      '';
+      installPhase = ''
+        runHook preInstall
+        mkdir -p $out/bin
+        cp build/lpf_provider $out/bin/lpf_provider
+        chmod 0755 $out/bin/lpf_provider
+        runHook postInstall
+      '';
+    };
+
+    testCheck = pkgs.stdenvNoCC.mkDerivation {
+      pname = "lpf-tests";
+      version = "0.1.0";
+      src = pkgs.lib.cleanSource ./.;
+      nativeBuildInputs = [formulaPkg];
+      buildPhase = ''
+        runHook preBuild
+        mkdir -p build
+        formula check --target windows src/wire
+        formula check --target modus src/wire
+        formula check --target windows src/transport
+        formula check --target windows src/doc_store
+        formula build src/provider_bin -o build/lpf_provider
+        formula test src/tests
+        runHook postBuild
+      '';
+      installPhase = ''
+        mkdir -p $out
+        touch $out/passed
+      '';
+    };
   in {
     formatter.${system} = pkgs.alejandra;
 
+    packages.${system} = {
+      default = providerPkg;
+      provider = providerPkg;
+    };
+
     checks.${system} = {
       pre-commit = preCommitCheck;
+      tests = testCheck;
     };
 
     devShells.${system}.default = pkgs.mkShell {

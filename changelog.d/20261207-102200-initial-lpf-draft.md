@@ -1,0 +1,3 @@
+type: Added
+
+**Initial LPF v1.0 wire format, shared-memory transport, plugin ABI, and reference provider**: added the freestanding binary wire protocol (`src/wire`), lock-free 32-byte-aligned SPSC rings with atomic revision/query superseding, Linux `memfd` + process-shared futex transport with C-ABI plugin vtable and crash-isolated child supervision (`src/transport`), chunked UTF-8 document store (`src/doc_store`), working reference provider (`src/provider`, `src/provider_bin`), full test suite including mid-session `SIGKILL` recovery (`src/tests`), and the 100,000-line 120 Hz stress benchmark (`src/bench`).
