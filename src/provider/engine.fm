@@ -12,7 +12,7 @@ transport :: #import "../transport"
 doc_store :: #import "../doc_store"
 
 PROVIDER_NAME :: "lpf-reference-provider"
-PROVIDER_CAPS :: wire.CAP_DIAGNOSTICS | wire.CAP_TOKENS | wire.CAP_HOVER | wire.CAP_DEFINITION | wire.CAP_COMPLETION
+PROVIDER_CAPS :: wire.CAP_DIAGNOSTICS | wire.CAP_TOKENS | wire.CAP_HOVER | wire.CAP_DEFINITION | wire.CAP_COMPLETION | wire.CAP_SIGNATURE | wire.CAP_SYMBOLS | wire.CAP_REFERENCES
 
 Provider :: struct {
 	channel:               transport.Channel,
@@ -23,6 +23,9 @@ Provider :: struct {
 	diag_buf:              collections.Array(wire.Diagnostic_Input),
 	decl_buf:              collections.Array(Decl_Info),
 	comp_buf:              collections.Array(wire.Completion_Input),
+	sym_buf:               collections.Array(wire.Symbol_Input),
+	ref_buf:               collections.Array(wire.Location_Input),
+	ref_span_buf:          collections.Array(wire.Span),
 	pending_diag_docs:     collections.Array(u32),
 	shutdown_requested:    bool,
 	dropped_stale_queries: u64,
@@ -57,6 +60,9 @@ provider_init :: proc(p: ^Provider, ch: transport.Channel) -> bool {
 		diag_buf          = collections.array_make(wire.Diagnostic_Input, 64, alloc),
 		decl_buf          = collections.array_make(Decl_Info, 256, alloc),
 		comp_buf          = collections.array_make(wire.Completion_Input, 64, alloc),
+		sym_buf           = collections.array_make(wire.Symbol_Input, 128, alloc),
+		ref_buf           = collections.array_make(wire.Location_Input, 128, alloc),
+		ref_span_buf      = collections.array_make(wire.Span, 128, alloc),
 		pending_diag_docs = collections.array_make(u32, 16, alloc),
 	}
 	doc_store.store_init(&p.store, alloc)
@@ -71,6 +77,9 @@ provider_destroy :: proc(p: ^Provider) {
 	collections.destroy(&p.diag_buf)
 	collections.destroy(&p.decl_buf)
 	collections.destroy(&p.comp_buf)
+	collections.destroy(&p.sym_buf)
+	collections.destroy(&p.ref_buf)
+	collections.destroy(&p.ref_span_buf)
 	collections.destroy(&p.pending_diag_docs)
 	if len(p.rx_scratch) > 0 do memory.free(p.rx_scratch, alloc)
 	if len(p.tx_scratch) > 0 do memory.free(p.tx_scratch, alloc)
@@ -321,20 +330,122 @@ handle_message :: proc(p: ^Provider, hdr: wire.Msg_Header, payload: []u8, dirty_
 			}, out)
 		}
 
-	case .Query_Signature, .Query_Symbols, .Query_References:
-		out, enc_ok := wire.encode_error(p.tx_scratch, .Unsupported, "query not implemented in reference provider")
+	case .Query_Signature:
+		if is_query_superseded(p, .Signature, hdr) do return
+		q, ok := wire.decode_query_pos(payload)
+		if !ok do return
+		doc := doc_store.store_get(&p.store, hdr.doc_id)
+		if doc == nil || !doc.complete do return
+
+		src := doc_store.store_text(doc)
+		callee, active_param, in_call := find_call_context(src, q.byte_offset)
+		sig_in := wire.Signature_Input{}
+		doc_scratch: [4096]u8
+		if in_call && len(callee) > 0 {
+			scan_declarations(src, &p.decl_buf)
+			for d in collections.to_slice(&p.decl_buf) {
+				if d.name == callee {
+					sig_in.has_sig = true
+					sig_in.param_count = count_sig_params(d.sig_line)
+					sig_in.active_param = active_param
+					sig_in.label = d.sig_line
+					sig_in.doc = format_doc_comment(src, d.doc_start, d.doc_end, doc_scratch[:])
+					break
+				}
+			}
+		}
+		out, enc_ok := wire.encode_signature(p.tx_scratch, sig_in)
 		if enc_ok {
 			_ = send_response(p, wire.Msg_Header{
-				kind   = .Error_Response,
+				kind   = .Signature_Result,
 				doc_id = hdr.doc_id,
 				req_id = hdr.req_id,
-				rev    = hdr.rev,
+				rev    = doc.rev,
+			}, out)
+		}
+
+	case .Query_Symbols:
+		if is_query_superseded(p, .Symbols, hdr) do return
+		query, ok := wire.decode_query_symbols(payload)
+		if !ok do return
+		doc := doc_store.store_get(&p.store, hdr.doc_id)
+		if doc == nil || !doc.complete do return
+
+		src := doc_store.store_text(doc)
+		scan_declarations(src, &p.decl_buf)
+		collections.clear(&p.sym_buf)
+		for d in collections.to_slice(&p.decl_buf) {
+			if len(query) == 0 || contains_ascii_ci(d.name, query) {
+				collections.append(&p.sym_buf, wire.Symbol_Input{
+					start      = d.name_span.start,
+					len        = u32(len(d.sig_line)),
+					sel_start  = d.name_span.start,
+					sel_len    = d.name_span.len,
+					kind       = d.sym_kind,
+					parent_idx = -1,
+					name       = d.name,
+					detail     = d.sig_line,
+				})
+			}
+		}
+		out, enc_ok := wire.encode_symbols(p.tx_scratch, collections.to_slice(&p.sym_buf))
+		if enc_ok {
+			_ = send_response(p, wire.Msg_Header{
+				kind   = .Symbols_Result,
+				doc_id = hdr.doc_id,
+				req_id = hdr.req_id,
+				rev    = doc.rev,
+			}, out)
+		}
+
+	case .Query_References:
+		if is_query_superseded(p, .References, hdr) do return
+		q, ok := wire.decode_query_pos(payload)
+		if !ok do return
+		doc := doc_store.store_get(&p.store, hdr.doc_id)
+		if doc == nil || !doc.complete do return
+
+		include_decl := (q.aux & 1) != 0
+		src := doc_store.store_text(doc)
+		word, _ := word_at_offset(src, q.byte_offset)
+		collections.clear(&p.ref_buf)
+		if len(word) > 0 {
+			has_decl := false
+			decl_start := u32(0)
+			if !include_decl {
+				scan_declarations(src, &p.decl_buf)
+				for d in collections.to_slice(&p.decl_buf) {
+					if d.name == word {
+						has_decl = true
+						decl_start = d.name_span.start
+						break
+					}
+				}
+			}
+			scan_identifier_occurrences(src, word, &p.ref_span_buf)
+			for sp in collections.to_slice(&p.ref_span_buf) {
+				if !include_decl && has_decl && sp.start == decl_start do continue
+				collections.append(&p.ref_buf, wire.Location_Input{
+					doc_id = hdr.doc_id,
+					start  = sp.start,
+					len    = sp.len,
+					path   = doc.path,
+				})
+			}
+		}
+		out, enc_ok := wire.encode_locations(p.tx_scratch, collections.to_slice(&p.ref_buf))
+		if enc_ok {
+			_ = send_response(p, wire.Msg_Header{
+				kind   = .Locations_Result,
+				doc_id = hdr.doc_id,
+				req_id = hdr.req_id,
+				rev    = doc.rev,
 			}, out)
 		}
 
 	case .Pad, .Hello_Ack, .Shutdown_Ack, .Error_Response, .Diagnostics,
 	     .Tokens_Result, .Hover_Result, .Locations_Result, .Completion_Result,
-	     .Symbols_Result, .Progress:
+	     .Symbols_Result, .Progress, .Signature_Result:
 	}
 }
 

@@ -302,6 +302,26 @@ decode_query_completion :: proc "contextless" (payload: []u8) -> (p: Query_Compl
 	return ((^Query_Completion_Payload)(raw_data(payload)))^, true
 }
 
+encode_query_symbols :: proc "contextless" (buf: []u8, query: string) -> (out: []u8, ok: bool) {
+	hdr_size := size_of(Query_Symbols_Payload)
+	total := hdr_size + len(query)
+	if total > len(buf) do return nil, false
+	((^Query_Symbols_Payload)(raw_data(buf)))^ = Query_Symbols_Payload{
+		query = Str_Ref{off = 0, len = u32(len(query))},
+	}
+	copy_bytes(buf[hdr_size:total], str_bytes(query))
+	return buf[:total], true
+}
+
+decode_query_symbols :: proc "contextless" (payload: []u8) -> (query: string, ok: bool) {
+	if len(payload) < size_of(Query_Symbols_Payload) do return "", false
+	p := ((^Query_Symbols_Payload)(raw_data(payload)))^
+	pool := payload[size_of(Query_Symbols_Payload):]
+	q, qok := str_resolve(pool, p.query)
+	if !qok do return "", false
+	return q, true
+}
+
 // ---- Error_Response ----
 
 encode_error :: proc "contextless" (buf: []u8, status: Status_Code, message: string) -> (out: []u8, ok: bool) {
@@ -696,4 +716,139 @@ decode_completions :: proc "contextless" (payload: []u8) -> (res: Decoded_Comple
 		records       = recs,
 		pool          = pool,
 	}, true
+}
+
+// ---- Signature_Result ----
+
+Signature_Input :: struct {
+	has_sig:      bool,
+	param_count:  u8,
+	active_param: u16,
+	label:        string,
+	doc:          string,
+}
+
+encode_signature :: proc "contextless" (buf: []u8, s: Signature_Input) -> (out: []u8, ok: bool) {
+	hdr_size := size_of(Signature_Payload)
+	total := hdr_size + len(s.label) + len(s.doc)
+	if total > len(buf) do return nil, false
+
+	off_label := u32(0)
+	off_doc := off_label + u32(len(s.label))
+
+	((^Signature_Payload)(raw_data(buf)))^ = Signature_Payload{
+		has_sig      = 1 if s.has_sig else 0,
+		param_count  = s.param_count,
+		active_param = s.active_param,
+		label        = Str_Ref{off = off_label, len = u32(len(s.label))},
+		doc          = Str_Ref{off = off_doc, len = u32(len(s.doc))},
+	}
+	pool := buf[hdr_size:total]
+	copy_bytes(pool[off_label : off_label + u32(len(s.label))], str_bytes(s.label))
+	copy_bytes(pool[off_doc : off_doc + u32(len(s.doc))], str_bytes(s.doc))
+	return buf[:total], true
+}
+
+Decoded_Signature :: struct {
+	has_sig:      bool,
+	param_count:  u8,
+	active_param: u16,
+	label:        string,
+	doc:          string,
+}
+
+decode_signature :: proc "contextless" (payload: []u8) -> (res: Decoded_Signature, ok: bool) {
+	if len(payload) < size_of(Signature_Payload) do return {}, false
+	p := ((^Signature_Payload)(raw_data(payload)))^
+	pool := payload[size_of(Signature_Payload):]
+	lbl, lok := str_resolve(pool, p.label)
+	doc, dok := str_resolve(pool, p.doc)
+	if !lok || !dok do return {}, false
+	return Decoded_Signature{
+		has_sig      = p.has_sig != 0,
+		param_count  = p.param_count,
+		active_param = p.active_param,
+		label        = lbl,
+		doc          = doc,
+	}, true
+}
+
+// ---- Symbols_Result ----
+
+Symbol_Input :: struct {
+	start:      u32,
+	len:        u32,
+	sel_start:  u32,
+	sel_len:    u32,
+	kind:       Symbol_Kind,
+	parent_idx: i32,
+	name:       string,
+	detail:     string,
+}
+
+encode_symbols :: proc "contextless" (buf: []u8, items: []Symbol_Input) -> (out: []u8, ok: bool) {
+	hdr_size := size_of(List_Header)
+	recs_size := len(items) * size_of(Symbol_Record)
+	pool_size := 0
+	for it in items {
+		pool_size += len(it.name) + len(it.detail)
+	}
+	total := hdr_size + recs_size + pool_size
+	if total > len(buf) do return nil, false
+
+	((^List_Header)(raw_data(buf)))^ = List_Header{
+		count    = u32(len(items)),
+		pool_len = u32(pool_size),
+	}
+
+	rec_base := hdr_size
+	pool_base := hdr_size + recs_size
+	cur := u32(0)
+	for i in 0 ..< len(items) {
+		it := items[i]
+		name_ref := Str_Ref{off = cur, len = u32(len(it.name))}
+		copy_bytes(buf[pool_base + int(cur) : pool_base + int(cur) + len(it.name)], str_bytes(it.name))
+		cur += u32(len(it.name))
+
+		det_ref := Str_Ref{off = cur, len = u32(len(it.detail))}
+		copy_bytes(buf[pool_base + int(cur) : pool_base + int(cur) + len(it.detail)], str_bytes(it.detail))
+		cur += u32(len(it.detail))
+
+		((^Symbol_Record)(&buf[rec_base + i * size_of(Symbol_Record)]))^ = Symbol_Record{
+			start      = it.start,
+			len        = it.len,
+			sel_start  = it.sel_start,
+			sel_len    = it.sel_len,
+			kind       = it.kind,
+			parent_idx = it.parent_idx,
+			name       = name_ref,
+			detail     = det_ref,
+		}
+	}
+	return buf[:total], true
+}
+
+Decoded_Symbols :: struct {
+	records: []Symbol_Record,
+	pool:    []u8,
+}
+
+decode_symbols :: proc "contextless" (payload: []u8) -> (res: Decoded_Symbols, ok: bool) {
+	if len(payload) < size_of(List_Header) do return {}, false
+	hdr := ((^List_Header)(raw_data(payload)))^
+	recs_bytes := u64(hdr.count) * u64(size_of(Symbol_Record))
+	total := u64(size_of(List_Header)) + recs_bytes + u64(hdr.pool_len)
+	if total != u64(len(payload)) do return {}, false
+
+	recs: []Symbol_Record
+	if hdr.count > 0 {
+		ptr := ([^]Symbol_Record)(&payload[size_of(List_Header)])
+		recs = ptr[:hdr.count]
+	}
+	pool := payload[size_of(List_Header) + int(recs_bytes):]
+	for r in recs {
+		if _, nok := str_resolve(pool, r.name); !nok do return {}, false
+		if _, dok := str_resolve(pool, r.detail); !dok do return {}, false
+	}
+	return Decoded_Symbols{records = recs, pool = pool}, true
 }

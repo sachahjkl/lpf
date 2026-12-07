@@ -105,3 +105,4 @@ Every variable-length payload stores fixed headers first, then packed record arr
 - `0x0214 Completion_Result`: `Completion_Header{replace_start: u32, replace_len: u32, count: u32, pool_len: u32}` + `[count]Completion_Item{kind: u8, flags: u8, score: u16, label: Str_Ref, detail: Str_Ref, insert_text: Str_Ref}` + pool.
 - `0x0215 Symbols_Result`: `List_Header{count: u32, pool_len: u32}` + `[count]Symbol_Record{start: u32, len: u32, sel_start: u32, sel_len: u32, kind: u8, reserved: [3]u8, parent_idx: i32, name: Str_Ref, detail: Str_Ref}` + pool.
 - `0x0216 Progress`: `Progress_Payload{token_id: u32, phase: u8, percent: u8, reserved: u16, message: Str_Ref}` + pool.
+- `0x0217 Signature_Result`: `Signature_Payload{has_sig: u8, param_count: u8, active_param: u16, label: Str_Ref, doc: Str_Ref}` + pool.

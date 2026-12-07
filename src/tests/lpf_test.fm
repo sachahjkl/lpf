@@ -569,3 +569,226 @@ out_of_process_shm_and_sigkill_recovery :: proc() {
 	testing.expect(t, !transport.supervisor_recover(&sup, 4000), "4th crash inside 10s trips circuit breaker")
 	testing.expect_value(t, sup.state, transport.Session_State.Failed)
 }
+
+@(test)
+wire_signature_and_symbols_codecs :: proc() {
+	state: testing.T
+	t := &state
+	defer finish(t)
+
+	buf: [4096]u8
+
+	// Signature_Result round-trip (present)
+	sig_in := wire.Signature_Input{
+		has_sig      = true,
+		param_count  = 2,
+		active_param = 1,
+		label        = "add_pair :: proc(a: int, b: int) -> int",
+		doc          = "Adds two numbers.",
+	}
+	sp, sok := wire.encode_signature(buf[:], sig_in)
+	testing.expect(t, sok, "encode_signature")
+	ds, dsok := wire.decode_signature(sp)
+	testing.expect(t, dsok, "decode_signature")
+	testing.expect_value(t, ds.has_sig, true)
+	testing.expect_value(t, ds.param_count, u8(2))
+	testing.expect_value(t, ds.active_param, u16(1))
+	testing.expect_value(t, ds.label, sig_in.label)
+	testing.expect_value(t, ds.doc, sig_in.doc)
+
+	// Signature_Result bounds checks
+	_, small_sig_ok := wire.encode_signature(buf[:10], sig_in)
+	testing.expect(t, !small_sig_ok, "encode_signature rejects undersized buffer")
+	_, trunc_sig_ok := wire.decode_signature(sp[:size_of(wire.Signature_Payload) - 1])
+	testing.expect(t, !trunc_sig_ok, "decode_signature rejects truncated payload")
+	sig_hdr := (^wire.Signature_Payload)(raw_data(sp))
+	sig_hdr.doc.len = 999999
+	_, bad_sig_ok := wire.decode_signature(sp)
+	testing.expect(t, !bad_sig_ok, "decode_signature rejects out-of-bounds doc Str_Ref")
+
+	// Query_Symbols round-trip (non-empty and empty)
+	qsp, qsok := wire.encode_query_symbols(buf[:], "add_pair")
+	testing.expect(t, qsok, "encode_query_symbols")
+	dq, dqok := wire.decode_query_symbols(qsp)
+	testing.expect(t, dqok && dq == "add_pair", "decode_query_symbols non-empty")
+
+	qsp_empty, qseok := wire.encode_query_symbols(buf[:], "")
+	testing.expect(t, qseok, "encode_query_symbols empty")
+	dq_empty, dqeok := wire.decode_query_symbols(qsp_empty)
+	testing.expect(t, dqeok && dq_empty == "", "decode_query_symbols empty")
+
+	// Query_Symbols bounds checks
+	_, small_qs_ok := wire.encode_query_symbols(buf[:4], "abc")
+	testing.expect(t, !small_qs_ok, "encode_query_symbols rejects undersized buffer")
+	_, trunc_qs_ok := wire.decode_query_symbols(qsp[:4])
+	testing.expect(t, !trunc_qs_ok, "decode_query_symbols rejects truncated payload")
+	qs_hdr := (^wire.Query_Symbols_Payload)(raw_data(qsp))
+	qs_hdr.query.len = 99999
+	_, bad_qs_ok := wire.decode_query_symbols(qsp)
+	testing.expect(t, !bad_qs_ok, "decode_query_symbols rejects out-of-bounds query Str_Ref")
+
+	// Symbols_Result round-trip
+	syms_in := [2]wire.Symbol_Input{
+		{
+			start      = 0,
+			len        = 40,
+			sel_start  = 0,
+			sel_len    = 8,
+			kind       = .Function,
+			parent_idx = -1,
+			name       = "add_pair",
+			detail     = "add_pair :: proc(a: int, b: int) -> int",
+		},
+		{
+			start      = 50,
+			len        = 16,
+			sel_start  = 50,
+			sel_len    = 5,
+			kind       = .Struct,
+			parent_idx = -1,
+			name       = "Point",
+			detail     = "Point :: struct",
+		},
+	}
+	symp, symok := wire.encode_symbols(buf[:], syms_in[:])
+	testing.expect(t, symok, "encode_symbols")
+	dsym, dsymok := wire.decode_symbols(symp)
+	testing.expect(t, dsymok, "decode_symbols")
+	testing.expect_value(t, len(dsym.records), 2)
+	testing.expect_value(t, dsym.records[0].kind, wire.Symbol_Kind.Function)
+	testing.expect_value(t, dsym.records[0].parent_idx, i32(-1))
+	n0, n0ok := wire.str_resolve(dsym.pool, dsym.records[0].name)
+	d0, d0ok := wire.str_resolve(dsym.pool, dsym.records[0].detail)
+	n1, n1ok := wire.str_resolve(dsym.pool, dsym.records[1].name)
+	testing.expect(t, n0ok && n0 == "add_pair", "symbol 0 name")
+	testing.expect(t, d0ok && d0 == "add_pair :: proc(a: int, b: int) -> int", "symbol 0 detail")
+	testing.expect(t, n1ok && n1 == "Point", "symbol 1 name")
+
+	// Symbols_Result bounds checks
+	_, small_sym_ok := wire.encode_symbols(buf[:20], syms_in[:])
+	testing.expect(t, !small_sym_ok, "encode_symbols rejects undersized buffer")
+	_, trunc_sym_ok := wire.decode_symbols(symp[:len(symp) - 1])
+	testing.expect(t, !trunc_sym_ok, "decode_symbols rejects truncated payload")
+	srec := (^wire.Symbol_Record)(&symp[size_of(wire.List_Header)])
+	srec.detail.len = 999999
+	_, bad_sym_ok := wire.decode_symbols(symp)
+	testing.expect(t, !bad_sym_ok, "decode_symbols rejects out-of-bounds Str_Ref")
+}
+
+@(test)
+provider_signature_symbols_and_references :: proc() {
+	state: testing.T
+	t := &state
+	defer finish(t)
+
+	ch, ok := transport.channel_create_heap(65536, 65536)
+	testing.expect(t, ok, "channel_create_heap")
+	defer transport.channel_destroy(&ch)
+
+	p: provider.Provider
+	p_ch, _ := transport.channel_attach_memory(ch.buf)
+	testing.expect(t, provider.provider_init(&p, p_ch), "provider_init")
+	defer provider.provider_destroy(&p)
+
+	tx: [8192]u8
+	rx: [8192]u8
+
+	// 1. Hello reports new capabilities
+	hp, _ := wire.encode_hello(tx[:], wire.CAP_SIGNATURE | wire.CAP_SYMBOLS | wire.CAP_REFERENCES, "plume", "/workspace")
+	testing.expect_value(t, transport.host_push(&ch, wire.Msg_Header{kind = .Hello, req_id = 1}, hp), wire.Ring_Error.None)
+	testing.expect(t, provider.provider_pump(&p) > 0, "pump hello")
+	hdr, pop_p, pop_err := transport.host_pop(&ch, rx[:])
+	testing.expect(t, pop_err == .None && hdr.kind == .Hello_Ack, "hello ack")
+	ack, aok := wire.decode_hello_ack(pop_p)
+	testing.expect(t, aok, "decode hello ack")
+	want_caps := wire.CAP_SIGNATURE | wire.CAP_SYMBOLS | wire.CAP_REFERENCES
+	testing.expect(t, (ack.caps & want_caps) == want_caps, "provider advertises signature, symbols, and references")
+
+	// 2. Open document with multiple declarations and calls
+	src := "// Adds two numbers.\nadd_pair :: proc(a: int, b: int) -> int {\n\treturn a + b\n}\n\nPoint :: struct {\n\tx: int,\n\ty: int,\n}\n\nuse_math :: proc() -> int {\n\t// add_pair in comment must be ignored\n\tv1 := add_pair(10, 20)\n\tv2 := add_pair(v1, add_pair(1, 2))\n\treturn v2\n}\n"
+	doc_id := wire.doc_id_make(3, 1)
+	testing.expect_value(t, transport.host_send_doc_transfer(
+		&ch, .Doc_Open, doc_id, 1, "formula", "math.fm", transmute([]u8)src, tx[:],
+	), wire.Ring_Error.None)
+	testing.expect(t, provider.provider_pump(&p) > 0, "pump doc open")
+	_, _, _ = transport.host_pop(&ch, rx[:]) // drain initial diagnostics
+
+	// 3. Query_Signature: active_param == 0 and active_param == 1
+	call1_arg0 := u32(strings.index(src, "add_pair(10, 20)") + len("add_pair("))
+	call1_arg1 := u32(strings.index(src, "add_pair(10, 20)") + len("add_pair(10, "))
+	qs0, _ := wire.encode_query_pos(tx[:], call1_arg0)
+	testing.expect_value(t, transport.host_push(&ch, wire.Msg_Header{kind = .Query_Signature, doc_id = doc_id, req_id = 20, rev = 1}, qs0), wire.Ring_Error.None)
+	qs1, _ := wire.encode_query_pos(tx[:], call1_arg1)
+	testing.expect_value(t, transport.host_push(&ch, wire.Msg_Header{kind = .Query_Signature, doc_id = doc_id, req_id = 21, rev = 1}, qs1), wire.Ring_Error.None)
+
+	// 4. Query_Symbols: empty query and filtered query
+	qsym_all, _ := wire.encode_query_symbols(tx[:], "")
+	testing.expect_value(t, transport.host_push(&ch, wire.Msg_Header{kind = .Query_Symbols, doc_id = doc_id, req_id = 22, rev = 1}, qsym_all), wire.Ring_Error.None)
+	qsym_flt, _ := wire.encode_query_symbols(tx[:], "point")
+	testing.expect_value(t, transport.host_push(&ch, wire.Msg_Header{kind = .Query_Symbols, doc_id = doc_id, req_id = 23, rev = 1}, qsym_flt), wire.Ring_Error.None)
+
+	// 5. Query_References: include declaration (aux=1) vs exclude declaration (aux=0)
+	ref_pos := u32(strings.index(src, "add_pair(10, 20)") + 2)
+	qref_inc, _ := wire.encode_query_pos(tx[:], ref_pos, 1)
+	testing.expect_value(t, transport.host_push(&ch, wire.Msg_Header{kind = .Query_References, doc_id = doc_id, req_id = 24, rev = 1}, qref_inc), wire.Ring_Error.None)
+	qref_exc, _ := wire.encode_query_pos(tx[:], ref_pos, 0)
+	testing.expect_value(t, transport.host_push(&ch, wire.Msg_Header{kind = .Query_References, doc_id = doc_id, req_id = 25, rev = 1}, qref_exc), wire.Ring_Error.None)
+
+	testing.expect_value(t, provider.provider_pump(&p), i32(6))
+
+	// Check Signature active_param == 0
+	hdr, pop_p, pop_err = transport.host_pop(&ch, rx[:])
+	testing.expect(t, pop_err == .None && hdr.kind == .Signature_Result && hdr.req_id == 20, "sig 0 response")
+	sig0, s0ok := wire.decode_signature(pop_p)
+	testing.expect(t, s0ok && sig0.has_sig, "sig 0 present")
+	testing.expect_value(t, sig0.param_count, u8(2))
+	testing.expect_value(t, sig0.active_param, u16(0))
+	testing.expect_value(t, sig0.label, "add_pair :: proc(a: int, b: int) -> int")
+	testing.expect_value(t, sig0.doc, "Adds two numbers.")
+
+	// Check Signature active_param == 1
+	hdr, pop_p, pop_err = transport.host_pop(&ch, rx[:])
+	testing.expect(t, pop_err == .None && hdr.kind == .Signature_Result && hdr.req_id == 21, "sig 1 response")
+	sig1, s1ok := wire.decode_signature(pop_p)
+	testing.expect(t, s1ok && sig1.has_sig, "sig 1 present")
+	testing.expect_value(t, sig1.param_count, u8(2))
+	testing.expect_value(t, sig1.active_param, u16(1))
+
+	// Check Symbols (all)
+	hdr, pop_p, pop_err = transport.host_pop(&ch, rx[:])
+	testing.expect(t, pop_err == .None && hdr.kind == .Symbols_Result && hdr.req_id == 22, "symbols all response")
+	syms_all, saok := wire.decode_symbols(pop_p)
+	testing.expect(t, saok && len(syms_all.records) == 3, "all 3 declarations returned")
+	sn0, _ := wire.str_resolve(syms_all.pool, syms_all.records[0].name)
+	sn1, _ := wire.str_resolve(syms_all.pool, syms_all.records[1].name)
+	sn2, _ := wire.str_resolve(syms_all.pool, syms_all.records[2].name)
+	testing.expect_value(t, sn0, "add_pair")
+	testing.expect_value(t, sn1, "Point")
+	testing.expect_value(t, sn2, "use_math")
+
+	// Check Symbols (filtered)
+	hdr, pop_p, pop_err = transport.host_pop(&ch, rx[:])
+	testing.expect(t, pop_err == .None && hdr.kind == .Symbols_Result && hdr.req_id == 23, "symbols filtered response")
+	syms_flt, sfok := wire.decode_symbols(pop_p)
+	testing.expect(t, sfok && len(syms_flt.records) == 1, "filtered symbols returned 1 match")
+	sfn0, _ := wire.str_resolve(syms_flt.pool, syms_flt.records[0].name)
+	testing.expect_value(t, sfn0, "Point")
+	testing.expect_value(t, syms_flt.records[0].kind, wire.Symbol_Kind.Struct)
+
+	// Check References (include declaration)
+	decl_off := u32(strings.index(src, "add_pair :: proc"))
+	hdr, pop_p, pop_err = transport.host_pop(&ch, rx[:])
+	testing.expect(t, pop_err == .None && hdr.kind == .Locations_Result && hdr.req_id == 24, "refs include decl response")
+	refs_inc, riok := wire.decode_locations(pop_p)
+	testing.expect(t, riok && len(refs_inc.records) == 4, "4 occurrences including declaration")
+	testing.expect_value(t, refs_inc.records[0].start, decl_off)
+
+	// Check References (exclude declaration)
+	hdr, pop_p, pop_err = transport.host_pop(&ch, rx[:])
+	testing.expect(t, pop_err == .None && hdr.kind == .Locations_Result && hdr.req_id == 25, "refs exclude decl response")
+	refs_exc, reok := wire.decode_locations(pop_p)
+	testing.expect(t, reok && len(refs_exc.records) == 3, "3 occurrences excluding declaration")
+	for rec in refs_exc.records {
+		testing.expect(t, rec.start != decl_off, "declaration excluded from references")
+	}
+}

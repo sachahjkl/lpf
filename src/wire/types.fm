@@ -91,8 +91,9 @@ Msg_Kind :: enum u16 {
 	Hover_Result     = 0x0212,
 	Locations_Result = 0x0213,
 	Completion_Result = 0x0214,
-	Symbols_Result   = 0x0215,
-	Progress         = 0x0216,
+	Symbols_Result    = 0x0215,
+	Progress          = 0x0216,
+	Signature_Result  = 0x0217,
 }
 
 FLAG_FINAL     :: u16(1 << 0)
@@ -401,6 +402,14 @@ Progress_Payload :: struct {
 	message:  Str_Ref,
 }
 
+Signature_Payload :: struct {
+	has_sig:      u8,
+	param_count:  u8,
+	active_param: u16,
+	label:        Str_Ref,
+	doc:          Str_Ref,
+}
+
 // Verify ABI sizes against the wire specification.
 validate_layout :: proc "contextless" () -> bool {
 	if size_of(Msg_Header) != 32 do return false
@@ -412,5 +421,7 @@ validate_layout :: proc "contextless" () -> bool {
 	if size_of(Diagnostic_Record) != 36 do return false
 	if size_of(Location_Record) != 20 do return false
 	if size_of(Completion_Item) != 28 do return false
+	if size_of(Symbol_Record) != 40 do return false
+	if size_of(Signature_Payload) != 20 do return false
 	return true
 }
