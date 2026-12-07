@@ -1,6 +1,6 @@
 # lpf: intent
 
-LPF (Language Plugin Format) replaces JSON-RPC LSP with a binary wire protocol, a lock-free shared-memory ring transport, and a minimal plugin ABI designed first for Plume and Formula, and implementable in any language. This folder follows <https://srcmd.org>: it records why LPF has its shape, which alternatives were refused, and which invariants must hold.
+LPF (Language Plugin Format) replaces JSON-RPC LSP with a binary wire protocol, a lock-free shared-memory ring transport, and a minimal plugin ABI designed first for Plume and Formula, and implementable in any language. This folder follows <https://srcmd.org>: it records why LPF has its shape, which alternatives were refused, and which invariants must hold. For the formal wire, transport, and C-ABI specification, see [docs/README.md](../../docs/README.md).
 
 ## Overview
 

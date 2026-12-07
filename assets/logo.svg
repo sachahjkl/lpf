@@ -1,31 +1,31 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" fill="none">
   <defs>
-    <!-- Subtle electric energy glow behind the arc gap -->
-    <radialGradient id="aura" cx="128" cy="128" r="68" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#FACC15" stop-opacity="0.24"/>
-      <stop offset="52%" stop-color="#38BDF8" stop-opacity="0.12"/>
+    <!-- Soft electric aura behind the arc gap -->
+    <radialGradient id="aura" cx="128" cy="128" r="66" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FACC15" stop-opacity="0.22"/>
+      <stop offset="50%" stop-color="#38BDF8" stop-opacity="0.11"/>
       <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
     </radialGradient>
 
-    <!-- Sleek Froment electric blue live wire gradients -->
+    <!-- Sleek electric blue live wire gradients -->
     <linearGradient id="wireL" x1="12" y1="164" x2="84" y2="136" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#1D4ED8"/>
-      <stop offset="60%" stop-color="#2563EB"/>
+      <stop offset="0%" stop-color="#1E40AF"/>
+      <stop offset="45%" stop-color="#2563EB"/>
       <stop offset="100%" stop-color="#38BDF8"/>
     </linearGradient>
 
     <linearGradient id="wireR" x1="172" y1="120" x2="244" y2="92" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#38BDF8"/>
-      <stop offset="40%" stop-color="#2563EB"/>
-      <stop offset="100%" stop-color="#1D4ED8"/>
+      <stop offset="55%" stop-color="#2563EB"/>
+      <stop offset="100%" stop-color="#1E40AF"/>
     </linearGradient>
 
     <!-- Primary high-voltage electric arc gradient -->
     <linearGradient id="boltGrad" x1="84" y1="136" x2="172" y2="120" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#F59E0B"/>
-      <stop offset="28%" stop-color="#FBBF24"/>
-      <stop offset="50%" stop-color="#FDE047"/>
-      <stop offset="72%" stop-color="#FBBF24"/>
+      <stop offset="25%" stop-color="#FBBF24"/>
+      <stop offset="50%" stop-color="#FEF08A"/>
+      <stop offset="75%" stop-color="#FBBF24"/>
       <stop offset="100%" stop-color="#F59E0B"/>
     </linearGradient>
 
@@ -35,79 +35,77 @@
       <stop offset="50%" stop-color="#38BDF8"/>
       <stop offset="100%" stop-color="#0284C7"/>
     </linearGradient>
+
+    <!-- Subtle hot-contact flare -->
+    <radialGradient id="nodeGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="45%" stop-color="#FDE047"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
+    </radialGradient>
   </defs>
 
   <!-- Subtle atmospheric aura -->
-  <circle cx="128" cy="128" r="68" fill="url(#aura)"/>
+  <circle cx="128" cy="128" r="66" fill="url(#aura)"/>
 
-  <!-- Left live wire -->
-  <path d="M12 160 C38 159, 60 146, 84 136"
+  <!-- Left live wire with clean bevel highlight and underside shade -->
+  <path d="M14 162 C40 161, 61 148, 84 138"
+        stroke="#1E3A8A" stroke-opacity="0.45" stroke-width="11.5" stroke-linecap="round"/>
+  <path d="M14 160 C40 159, 61 146, 84 136"
         stroke="url(#wireL)" stroke-width="11" stroke-linecap="round"/>
-  <path d="M16 157.2 C40 156.2, 60 143.8, 82 134.2"
-        stroke="#DBEAFE" stroke-opacity="0.6" stroke-width="2.2" stroke-linecap="round"/>
+  <path d="M18 157.2 C42 156.2, 61 143.8, 81 134.5"
+        stroke="#DBEAFE" stroke-opacity="0.65" stroke-width="2" stroke-linecap="round"/>
 
-  <!-- Right live wire -->
-  <path d="M172 120 C196 110, 218 97, 244 96"
+  <!-- Right live wire with clean bevel highlight and underside shade -->
+  <path d="M172 122 C195 112, 216 99, 242 98"
+        stroke="#1E3A8A" stroke-opacity="0.45" stroke-width="11.5" stroke-linecap="round"/>
+  <path d="M172 120 C195 110, 216 97, 242 96"
         stroke="url(#wireR)" stroke-width="11" stroke-linecap="round"/>
-  <path d="M174 118.2 C196 108.2, 217 95.8, 240 94.8"
-        stroke="#DBEAFE" stroke-opacity="0.6" stroke-width="2.2" stroke-linecap="round"/>
+  <path d="M175 118.2 C196 108.2, 216 95.8, 238 94.8"
+        stroke="#DBEAFE" stroke-opacity="0.65" stroke-width="2" stroke-linecap="round"/>
 
-  <!-- Secondary cyan plasma arc threading beneath the primary bolt -->
-  <path d="M84 136 L104 150 L118 140 L132 162 L152 135 L172 120"
-        stroke="url(#plasmaGrad)" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="miter" stroke-miterlimit="8"/>
-  <path d="M84 136 L104 150 L118 140 L132 162 L152 135 L172 120"
-        stroke="#E0F2FE" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="miter" stroke-miterlimit="8"/>
+  <!-- Secondary cyan plasma filament framing the lower side of the gap -->
+  <path d="M84 136 L104 152 L118 142 L130 160 L153 135 L172 120"
+        stroke="url(#plasmaGrad)" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="miter" stroke-miterlimit="8"/>
+  <path d="M84 136 L104 152 L118 142 L130 160 L153 135 L172 120"
+        stroke="#E0F2FE" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="miter" stroke-miterlimit="8"/>
 
   <!-- Primary high-voltage electric arc jumping the gap -->
-  <path d="M84 136 L105 110 L114 128 L131 79 L142 148 L156 112 L172 120"
-        stroke="#D97706" stroke-width="10" stroke-linecap="round" stroke-linejoin="miter" stroke-miterlimit="10"/>
-  <path d="M84 136 L105 110 L114 128 L131 79 L142 148 L156 112 L172 120"
-        stroke="url(#boltGrad)" stroke-width="7.2" stroke-linecap="round" stroke-linejoin="miter" stroke-miterlimit="10"/>
-  <path d="M84 136 L105 110 L114 128 L131 79 L142 148 L156 112 L172 120"
-        stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="miter" stroke-miterlimit="10"/>
+  <path d="M84 136 L105 109 L114 127 L131 77 L143 149 L156 112 L172 120"
+        stroke="#D97706" stroke-width="9.4" stroke-linecap="round" stroke-linejoin="miter" stroke-miterlimit="10"/>
+  <path d="M84 136 L105 109 L114 127 L131 77 L143 149 L156 112 L172 120"
+        stroke="url(#boltGrad)" stroke-width="6.8" stroke-linecap="round" stroke-linejoin="miter" stroke-miterlimit="10"/>
+  <path d="M84 136 L105 109 L114 127 L131 77 L143 149 L156 112 L172 120"
+        stroke="#FFFBEB" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="miter" stroke-miterlimit="10"/>
 
-  <!-- Clean, escaping electric sparks snapping outward (detached cleanly from apexes) -->
-  <!-- Top-right jagged spark escaping main upper peak -->
-  <path d="M138 62 L147 50 L156 44"
-        stroke="#F59E0B" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="miter"/>
-  <path d="M138 62 L147 50"
-        stroke="#FEF08A" stroke-width="1.3" stroke-linecap="round"/>
+  <!-- Crisp tapered electric sparks snapping outward -->
+  <!-- Top-right bent spark needle escaping main upper peak -->
+  <path d="M137.5 63.5 L146 49 L157.5 41.5 L148.5 52 L140.5 65.5 Z" fill="#F59E0B"/>
+  <path d="M138.8 63.5 L146.5 50.5 L153 45.2 L147.8 51.5 Z" fill="#FEF08A"/>
 
   <!-- Top-left cyan forked spark -->
-  <path d="M97 96 L87 82 L78 76"
-        stroke="#38BDF8" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="miter"/>
-  <path d="M87 82 L90 70"
-        stroke="#0EA5E9" stroke-width="2.2" stroke-linecap="round"/>
+  <path d="M97 96 L85.5 82.5 L75.5 76.5 L88 80 L99.5 93.8 Z" fill="#38BDF8"/>
+  <path d="M86 81.5 L90 68.5 L88.8 82.5 Z" fill="#0EA5E9"/>
 
-  <!-- Mid-left small gold spark flick -->
-  <path d="M117 69 L112 56"
-        stroke="#FBBF24" stroke-width="2.8" stroke-linecap="round"/>
+  <!-- Mid-left tapered gold spark flick -->
+  <path d="M117 69.5 L110.5 53.5 L119.8 68.2 Z" fill="#FBBF24"/>
 
-  <!-- Mid-right subtle gold spark flick -->
-  <path d="M163 98 L173 86"
-        stroke="#F59E0B" stroke-width="2.8" stroke-linecap="round"/>
+  <!-- Mid-right tapered gold spark flick -->
+  <path d="M161.5 98 L175 83.5 L164.2 100 Z" fill="#F59E0B"/>
 
-  <!-- Bottom-right jagged spark escaping lower trough -->
-  <path d="M148 168 L156 183 L165 191"
-        stroke="#F59E0B" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="miter"/>
-  <path d="M148 168 L156 183"
-        stroke="#FEF08A" stroke-width="1.3" stroke-linecap="round"/>
+  <!-- Bottom-right bent spark needle escaping lower trough -->
+  <path d="M148 166.5 L157.5 182.5 L167.5 191.5 L155 184.5 L145.5 168.5 Z" fill="#F59E0B"/>
+  <path d="M147.2 167.5 L156.2 182.2 L162.5 187.5 L155 183.2 Z" fill="#FEF08A"/>
 
   <!-- Bottom-left cyan forked spark -->
-  <path d="M126 175 L117 190 L108 197"
-        stroke="#38BDF8" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="miter"/>
-  <path d="M97 161 L88 172"
-        stroke="#0EA5E9" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M126.5 174 L117.5 190 L106.5 198.5 L115 188 L123.8 172.5 Z" fill="#38BDF8"/>
+  <path d="M97.5 160 L85.5 173 L95 158.2 Z" fill="#0EA5E9"/>
 
-  <!-- Crisp flying spark embers -->
-  <path d="M163 39 L168 34" stroke="#F59E0B" stroke-width="2.6" stroke-linecap="round"/>
-  <path d="M172 197 L177 202" stroke="#F59E0B" stroke-width="2.6" stroke-linecap="round"/>
-  <path d="M101 203 L96 208" stroke="#38BDF8" stroke-width="2.4" stroke-linecap="round"/>
+  <!-- Sharp flying ember shards -->
+  <path d="M161 38 L168.5 31.5 L163 40 Z" fill="#F59E0B"/>
+  <path d="M171.5 195.5 L178.5 202.5 L169.5 197.5 Z" fill="#F59E0B"/>
+  <path d="M101.5 201.5 L94.5 208.5 L99.5 199.5 Z" fill="#38BDF8"/>
 
-  <!-- Bright discharge nodes where the arc meets each live wire tip -->
-  <circle cx="84" cy="136" r="5.5" fill="#F59E0B"/>
-  <circle cx="84" cy="136" r="2.8" fill="#FFFFFF"/>
-
-  <circle cx="172" cy="120" r="5.5" fill="#F59E0B"/>
-  <circle cx="172" cy="120" r="2.8" fill="#FFFFFF"/>
+  <!-- Hot discharge contact nodes at the live wire tips -->
+  <circle cx="84" cy="136" r="5.6" fill="url(#nodeGlow)" stroke="#D97706" stroke-width="1.2"/>
+  <circle cx="172" cy="120" r="5.6" fill="url(#nodeGlow)" stroke="#D97706" stroke-width="1.2"/>
 </svg>
