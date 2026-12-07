@@ -1,0 +1,7 @@
+build/
+tmp/
+result
+result-*
+.pre-commit-config.yaml
+*.o
+*.obj
