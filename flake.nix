@@ -1,17 +1,8 @@
 {
-  description = "LPF: Language Plugin Format — binary protocol, shared-memory ring transport, and plugin ABI for code editors.";
-
-  nixConfig = {
-    extra-substituters = ["https://cache.froment.software"];
-    extra-trusted-public-keys = ["homelab-cache-1:ZaUHSv8slKsAKc9kd0AGI8p1HUjUumfho7ShgUVlnUg="];
-  };
+  description = "LPF: Language Plugin Format — binary protocol specification, shared-memory ring transport contract, and C11 ABI header for code editors.";
 
   inputs = {
     nixpkgs.url = "https://flakehub.com/f/NixOS/nixpkgs/0.2611";
-    formula = {
-      url = "github:sachahjkl/formula/v0.11.0";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
     git-hooks = {
       url = "https://flakehub.com/f/cachix/git-hooks.nix/0.1";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -21,7 +12,6 @@
   outputs = inputs: let
     system = "x86_64-linux";
     pkgs = inputs.nixpkgs.legacyPackages.${system};
-    formulaPkg = inputs.formula.packages.${system}.default;
 
     preCommitCheck = inputs.git-hooks.lib.${system}.run {
       package = pkgs.prek;
@@ -35,41 +25,28 @@
       };
     };
 
-    providerPkg = pkgs.stdenvNoCC.mkDerivation {
-      pname = "lpf-provider";
-      version = "0.1.0";
+    headerPkg = pkgs.stdenvNoCC.mkDerivation {
+      pname = "lpf-spec";
+      version = "1.0.0";
       src = pkgs.lib.cleanSource ./.;
-      nativeBuildInputs = [formulaPkg];
-      buildPhase = ''
-        runHook preBuild
-        mkdir -p build
-        formula --release build src/provider_bin -o build/lpf_provider
-        runHook postBuild
-      '';
       installPhase = ''
-        runHook preInstall
-        mkdir -p $out/bin
-        cp build/lpf_provider $out/bin/lpf_provider
-        chmod 0755 $out/bin/lpf_provider
-        runHook postInstall
+        mkdir -p $out/include $out/share/doc/lpf
+        cp include/lpf.h $out/include/lpf.h
+        cp -r docs/* $out/share/doc/lpf/
       '';
     };
 
-    testCheck = pkgs.stdenvNoCC.mkDerivation {
-      pname = "lpf-tests";
-      version = "0.1.0";
+    cHeaderCheck = pkgs.stdenv.mkDerivation {
+      pname = "lpf-c-header-check";
+      version = "1.0.0";
       src = pkgs.lib.cleanSource ./.;
-      nativeBuildInputs = [formulaPkg];
       buildPhase = ''
-        runHook preBuild
-        mkdir -p build
-        formula check --target windows src/wire
-        formula check --target modus src/wire
-        formula check --target windows src/transport
-        formula check --target windows src/doc_store
-        formula build src/provider_bin -o build/lpf_provider
-        formula test src/tests
-        runHook postBuild
+        cat << 'EOF' > check.c
+        #include "include/lpf.h"
+        int main(void) { return 0; }
+        EOF
+        $CC -std=c11 -Wall -Wextra -Werror check.c -o check_bin
+        ./check_bin
       '';
       installPhase = ''
         mkdir -p $out
@@ -80,17 +57,17 @@
     formatter.${system} = pkgs.alejandra;
 
     packages.${system} = {
-      default = providerPkg;
-      provider = providerPkg;
+      default = headerPkg;
+      spec = headerPkg;
     };
 
     checks.${system} = {
       pre-commit = preCommitCheck;
-      tests = testCheck;
+      c-header = cHeaderCheck;
     };
 
     devShells.${system}.default = pkgs.mkShell {
-      packages = preCommitCheck.enabledPackages ++ [formulaPkg];
+      packages = preCommitCheck.enabledPackages ++ [pkgs.gcc];
       inherit (preCommitCheck) shellHook;
     };
   };

@@ -86,7 +86,7 @@ One contiguous region (`Control_Header` + `Ring_A` + `Ring_B`):
 | `0x0100..0x0107` | Editor -> Provider | `Hello`, `Shutdown`, `Doc_Open`, `Doc_Edit`, `Doc_Sync`, `Doc_Save`, `Doc_Close`, `Cancel` |
 | `0x0110..0x0116` | Editor -> Provider | `Query_Tokens`, `Query_Hover`, `Query_Definition`, `Query_Completion`, `Query_Signature`, `Query_Symbols`, `Query_References` |
 | `0x0200..0x0202` | Provider -> Editor | `Hello_Ack`, `Shutdown_Ack`, `Error_Response` |
-| `0x0210..0x0216` | Provider -> Editor | `Diagnostics`, `Tokens_Result`, `Hover_Result`, `Locations_Result`, `Completion_Result`, `Symbols_Result`, `Progress` |
+| `0x0210..0x0217` | Provider -> Editor | `Diagnostics`, `Tokens_Result`, `Hover_Result`, `Locations_Result`, `Completion_Result`, `Symbols_Result`, `Progress`, `Signature_Result` |
 
 ## Execution Modes
 
@@ -110,25 +110,17 @@ One contiguous region (`Control_Header` + `Ring_A` + `Ring_B`):
 | Path | Role |
 | --- | --- |
 | `docs/` | Formal LPF v1.0 protocol specification |
-| `src/wire/` | Freestanding types, control block, SPSC ring, and bounds-checked codecs |
-| `src/transport/` | Shared memory, futex doorbells, C-ABI plugin interface, and child supervisor |
-| `src/doc_store/` | Chunked UTF-8 byte-diff document store |
-| `src/provider/` | Reference native language provider library |
-| `src/provider_bin/` | Out-of-process reference provider executable |
-| `src/tests/` | Unit, wire-corruption, and mid-session `SIGKILL` recovery tests |
-| `src/bench/` | 100k-line 120 Hz stress benchmark |
+| `include/lpf.h` | Authoritative C11 wire layout and `lpf_plugin_vtable_t` header with `_Static_assert` checks |
+| `src/md/` | Architecture intent, design decisions, and refused alternatives |
+| `assets/` | Project logo assets |
 
-## Build and Test
+## Implementations
 
-Enter the development shell with `nix develop`:
+- **Formula standard library (canonical):** `std:devenv/lpf/wire` (freestanding) and `std:devenv/lpf/transport` (Linux + Windows SHM, Dekker doorbells, document store, supervisor), plus the built-in compiler provider `formula lpf` in [sachahjkl/formula](https://github.com/sachahjkl/formula).
+- **C / C++ / Rust / Zig / other languages:** include [include/lpf.h](include/lpf.h) and implement against [docs/wire-format.md](docs/wire-format.md) and [docs/transport.md](docs/transport.md).
+
+## Check Header
 
 ```sh
-# Unit, corruption, and crash-recovery tests
-formula test src/tests
-
-# Out-of-process reference provider binary
-formula build src/provider_bin -o build/lpf_provider
-
-# Release 100k-line stress benchmark
-formula --release build src/bench -o build/lpf_bench && ./build/lpf_bench
+nix flake check
 ```
