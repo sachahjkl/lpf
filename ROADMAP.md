@@ -2,7 +2,6 @@
 
 ## Now
 
-- **Plume editor integration.** Add `first_byte` per block to Plume's `text.Version`, connect Plume's background worker to LPF channels, and render live diagnostics, semantic tokens, hover, go-to-definition, and completions ([src/md/plume_integration.md](src/md/plume_integration.md)).
 - **Windows shared-memory transport.** Implement `CreateFileMappingW`, `MapViewOfFile`, inherited Win32 event doorbells, and Job Object lifetime binding in `src/transport/shm_windows.fm`.
 - **Native Formula compiler provider.** Wrap Formula's parallel `src/checker/` directly behind an LPF provider for sub-millisecond Formula diagnostics, types, definitions, and completions.
 
