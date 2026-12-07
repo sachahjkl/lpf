@@ -343,12 +343,19 @@ Semantic_Token :: struct {
 }
 
 Hover_Payload :: struct {
-	start:     u32,
-	len:       u32,
-	has_hover: u8,
-	reserved:  [3]u8,
-	signature: Str_Ref,
-	doc:       Str_Ref,
+	start:       u32,
+	len:         u32,
+	has_hover:   u8,
+	symbol_kind: Symbol_Kind,
+	has_def:     u8,
+	reserved:    u8,
+	def_doc_id:  u32,
+	def_start:   u32,
+	def_len:     u32,
+	name:        Str_Ref,
+	signature:   Str_Ref,
+	doc:         Str_Ref,
+	def_path:    Str_Ref,
 }
 
 Location_Record :: struct {

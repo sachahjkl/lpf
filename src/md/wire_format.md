@@ -100,7 +100,7 @@ Every variable-length payload stores fixed headers first, then packed record arr
 - `0x0202 Error_Response`: `Error_Payload{status: u32, reserved: u32, message: Str_Ref}` + pool.
 - `0x0210 Diagnostics`: `List_Header{count: u32, pool_len: u32}` + `[count]Diagnostic_Record{start: u32, len: u32, severity: u8, flags: u8, reserved: u16, code: Str_Ref, message: Str_Ref, detail: Str_Ref}` + pool.
 - `0x0211 Tokens_Result`: `Tokens_Header{base_byte: u32, count: u32}` + `[count]Semantic_Token{delta_start: u32, len: u32, kind: u16, mods: u16}`. (`delta_start` is relative to previous token's `start`, starting from `base_byte`.)
-- `0x0212 Hover_Result`: `Hover_Payload{start: u32, len: u32, has_hover: u8, reserved: [3]u8, signature: Str_Ref, doc: Str_Ref}` + pool.
+- `0x0212 Hover_Result`: `Hover_Payload{start: u32, len: u32, has_hover: u8, symbol_kind: u8, has_def: u8, reserved: u8, def_doc_id: u32, def_start: u32, def_len: u32, name: Str_Ref, signature: Str_Ref, doc: Str_Ref, def_path: Str_Ref}` + pool.
 - `0x0213 Locations_Result`: `List_Header{count: u32, pool_len: u32}` + `[count]Location_Record{doc_id: u32, start: u32, len: u32, path: Str_Ref}` + pool.
 - `0x0214 Completion_Result`: `Completion_Header{replace_start: u32, replace_len: u32, count: u32, pool_len: u32}` + `[count]Completion_Item{kind: u8, flags: u8, score: u16, label: Str_Ref, detail: Str_Ref, insert_text: Str_Ref}` + pool.
 - `0x0215 Symbols_Result`: `List_Header{count: u32, pool_len: u32}` + `[count]Symbol_Record{start: u32, len: u32, sel_start: u32, sel_len: u32, kind: u8, reserved: [3]u8, parent_idx: i32, name: Str_Ref, detail: Str_Ref}` + pool.

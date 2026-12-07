@@ -456,45 +456,90 @@ decode_tokens :: proc "contextless" (payload: []u8) -> (res: Decoded_Tokens, ok:
 
 // ---- Hover_Result ----
 
-encode_hover :: proc "contextless" (buf: []u8, has_hover: bool, start: u32, span_len: u32, signature: string, doc: string) -> (out: []u8, ok: bool) {
+Hover_Input :: struct {
+	has_hover:   bool,
+	start:       u32,
+	len:         u32,
+	symbol_kind: Symbol_Kind,
+	has_def:     bool,
+	def_doc_id:  u32,
+	def_start:   u32,
+	def_len:     u32,
+	name:        string,
+	signature:   string,
+	doc:         string,
+	def_path:    string,
+}
+
+encode_hover :: proc "contextless" (buf: []u8, h: Hover_Input) -> (out: []u8, ok: bool) {
 	hdr_size := size_of(Hover_Payload)
-	total := hdr_size + len(signature) + len(doc)
+	total := hdr_size + len(h.name) + len(h.signature) + len(h.doc) + len(h.def_path)
 	if total > len(buf) do return nil, false
 
+	off_name := u32(0)
+	off_sig := off_name + u32(len(h.name))
+	off_doc := off_sig + u32(len(h.signature))
+	off_path := off_doc + u32(len(h.doc))
+
 	((^Hover_Payload)(raw_data(buf)))^ = Hover_Payload{
-		start     = start,
-		len       = span_len,
-		has_hover = 1 if has_hover else 0,
-		signature = Str_Ref{off = 0, len = u32(len(signature))},
-		doc       = Str_Ref{off = u32(len(signature)), len = u32(len(doc))},
+		start       = h.start,
+		len         = h.len,
+		has_hover   = 1 if h.has_hover else 0,
+		symbol_kind = h.symbol_kind,
+		has_def     = 1 if h.has_def else 0,
+		def_doc_id  = h.def_doc_id,
+		def_start   = h.def_start,
+		def_len     = h.def_len,
+		name        = Str_Ref{off = off_name, len = u32(len(h.name))},
+		signature   = Str_Ref{off = off_sig, len = u32(len(h.signature))},
+		doc         = Str_Ref{off = off_doc, len = u32(len(h.doc))},
+		def_path    = Str_Ref{off = off_path, len = u32(len(h.def_path))},
 	}
 	pool := buf[hdr_size:total]
-	copy_bytes(pool[0:len(signature)], str_bytes(signature))
-	copy_bytes(pool[len(signature):], str_bytes(doc))
+	copy_bytes(pool[off_name : off_name + u32(len(h.name))], str_bytes(h.name))
+	copy_bytes(pool[off_sig : off_sig + u32(len(h.signature))], str_bytes(h.signature))
+	copy_bytes(pool[off_doc : off_doc + u32(len(h.doc))], str_bytes(h.doc))
+	copy_bytes(pool[off_path : off_path + u32(len(h.def_path))], str_bytes(h.def_path))
 	return buf[:total], true
 }
 
 Decoded_Hover :: struct {
-	has_hover: bool,
-	start:     u32,
-	len:       u32,
-	signature: string,
-	doc:       string,
+	has_hover:   bool,
+	start:       u32,
+	len:         u32,
+	symbol_kind: Symbol_Kind,
+	has_def:     bool,
+	def_doc_id:  u32,
+	def_start:   u32,
+	def_len:     u32,
+	name:        string,
+	signature:   string,
+	doc:         string,
+	def_path:    string,
 }
 
 decode_hover :: proc "contextless" (payload: []u8) -> (res: Decoded_Hover, ok: bool) {
 	if len(payload) < size_of(Hover_Payload) do return {}, false
 	p := ((^Hover_Payload)(raw_data(payload)))^
 	pool := payload[size_of(Hover_Payload):]
+	name, nok := str_resolve(pool, p.name)
 	sig, sok := str_resolve(pool, p.signature)
 	doc, dok := str_resolve(pool, p.doc)
-	if !sok || !dok do return {}, false
+	path, pok := str_resolve(pool, p.def_path)
+	if !nok || !sok || !dok || !pok do return {}, false
 	return Decoded_Hover{
-		has_hover = p.has_hover != 0,
-		start     = p.start,
-		len       = p.len,
-		signature = sig,
-		doc       = doc,
+		has_hover   = p.has_hover != 0,
+		start       = p.start,
+		len         = p.len,
+		symbol_kind = p.symbol_kind,
+		has_def     = p.has_def != 0,
+		def_doc_id  = p.def_doc_id,
+		def_start   = p.def_start,
+		def_len     = p.def_len,
+		name        = name,
+		signature   = sig,
+		doc         = doc,
+		def_path    = path,
 	}, true
 }
 

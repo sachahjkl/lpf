@@ -333,8 +333,11 @@ in_process_plugin_abi_end_to_end :: proc() {
 	hdr, pop_p, pop_err = transport.host_pop(&ch, rx[:])
 	testing.expect(t, pop_err == .None && hdr.kind == .Hover_Result, "hover response")
 	hov, hov_ok := wire.decode_hover(pop_p)
-	testing.expect(t, hov_ok && hov.has_hover, "hover resolved symbol")
+	testing.expect(t, hov_ok && hov.has_hover && hov.has_def, "hover resolved symbol with def link")
+	testing.expect_value(t, hov.name, "compute_answer")
+	testing.expect_value(t, hov.symbol_kind, wire.Symbol_Kind.Function)
 	testing.expect_value(t, hov.doc, "Computes the answer.")
+	testing.expect_value(t, hov.def_start, u32(len("// Computes the answer.\n")))
 
 	// Definition
 	hdr, pop_p, pop_err = transport.host_pop(&ch, rx[:])

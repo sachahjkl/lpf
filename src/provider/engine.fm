@@ -217,21 +217,30 @@ handle_message :: proc(p: ^Provider, hdr: wire.Msg_Header, payload: []u8, dirty_
 
 		src := doc_store.store_text(doc)
 		word, span := word_at_offset(src, q.byte_offset)
-		has_hover := false
-		sig := ""
-		doc_text := ""
+		hov_in := wire.Hover_Input{
+			start = span.start,
+			len   = span.len,
+		}
+		doc_scratch: [4096]u8
 		if len(word) > 0 {
 			scan_declarations(src, &p.decl_buf)
 			for d in collections.to_slice(&p.decl_buf) {
 				if d.name == word {
-					has_hover = true
-					sig = d.sig_line
-					doc_text = d.doc_line
+					hov_in.has_hover = true
+					hov_in.symbol_kind = d.sym_kind
+					hov_in.has_def = true
+					hov_in.def_doc_id = hdr.doc_id
+					hov_in.def_start = d.name_span.start
+					hov_in.def_len = d.name_span.len
+					hov_in.name = d.name
+					hov_in.signature = d.sig_line
+					hov_in.doc = format_doc_comment(src, d.doc_start, d.doc_end, doc_scratch[:])
+					hov_in.def_path = doc.path
 					break
 				}
 			}
 		}
-		out, enc_ok := wire.encode_hover(p.tx_scratch, has_hover, span.start, span.len, sig, doc_text)
+		out, enc_ok := wire.encode_hover(p.tx_scratch, hov_in)
 		if enc_ok {
 			_ = send_response(p, wire.Msg_Header{
 				kind   = .Hover_Result,
